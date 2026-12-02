@@ -54,6 +54,7 @@ ${C_B}Личный VPN (Xray VLESS + Reality)${C_0}
   list           список клиентов
   remove <имя>   удалить клиента
   sni <домен>    сменить сайт для маскировки (SNI)
+  port <номер>   сменить порт (по умолчанию 443)
   status         состояние сервиса
   update         обновить Xray до последней версии
   uninstall      полностью удалить VPN
@@ -613,6 +614,30 @@ cmd_sni() {
   ok "SNI изменён на ${sni}. ${C_B}Ссылки изменились${C_0} — заново импортируйте их на устройствах (vpn show <имя>)."
 }
 
+cmd_port() {
+  local port="${1:-}"
+  if ! [[ "$port" =~ ^[0-9]{1,5}$ ]] || ((port < 1 || port > 65535)); then
+    die "Укажите порт числом: vpn port 8443"
+  fi
+  require_installed
+  if [[ "$port" == "$PORT" ]]; then ok "Порт и так ${port}."; return 0; fi
+  if port_busy_by_other "$port"; then
+    ss -Hltnp "sport = :$port" >&2 || true
+    die "Порт ${port} занят другой программой (см. выше). Выберите другой."
+  fi
+  local old="$PORT"
+  PORT="$port"
+  if ! apply_config; then PORT="$old"; die "Порт не изменён."; fi
+  if [[ "$UFW_RULE_ADDED" == "yes" ]] && command -v ufw >/dev/null; then
+    ufw delete allow "${old}/tcp" >/dev/null 2>&1 || true
+    UFW_RULE_ADDED="no"
+  fi
+  open_firewall
+  save_state
+  restart_service
+  ok "Порт изменён: ${old} -> ${port}. ${C_B}Ссылки изменились${C_0} — заново импортируйте их на устройствах (vpn show <имя>)."
+}
+
 cmd_status() {
   require_installed
   echo "Версия Xray: $(installed_version)"
@@ -695,6 +720,7 @@ main() {
     list|ls)   cmd_list ;;
     remove|rm|del) cmd_remove "$@" ;;
     sni)       cmd_sni "$@" ;;
+    port)      cmd_port "$@" ;;
     status)    cmd_status ;;
     update)    cmd_update ;;
     uninstall) cmd_uninstall ;;
